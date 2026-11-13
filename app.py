@@ -306,11 +306,21 @@ df_f = df if label_filter=="All" else df[df[label_col]==label_filter]
 df_f = df_f[df_f[label_col].notna()]
 df_f.reset_index(drop=True, inplace=True)
 
-search_query = st.text_input("Search in text column:")
-if search_query:
-    df_f = df_f[df_f[text_col].str.contains(search_query, case=False, na=False)]
-    df_f.reset_index(drop=True, inplace=True)
+col1, col2 = st.columns([2, 3])
+with col1:
+    with st.form("search_form", border=False):
+        search_query = st.text_input(
+            "Search in text column:",
+            placeholder="Type a keyword or phrase...",
+            max_chars=100,
+        )
+        st.form_submit_button("Search")
 
+if search_query:
+    df_f = df_f[
+        df_f[text_col].str.contains(search_query, case=False, na=False, regex=False)
+    ]
+    df_f = df_f.reset_index(drop=True)
 # =========================================================
 # Dataset view / data editor
 # =========================================================
