@@ -300,7 +300,7 @@ def predict(text):
 # Text search / filter
 # =========================================================
 valid_labels = [l for l in df[label_col].unique() if str(l).strip().lower() not in ["","nan"]]
-labels = ["All"] + sorted(valid_labels)
+labels = ["All"] + sorted(valid_labels, key=str)   # key=str avoids sort errors on mixed types
 label_filter = st.radio("Filter by label:", labels, horizontal=True)
 df_f = df if label_filter=="All" else df[df[label_col]==label_filter]
 df_f = df_f[df_f[label_col].notna()]
@@ -317,10 +317,18 @@ with col1:
         st.form_submit_button("Search")
 
 if search_query:
-    df_f = df_f[
-        df_f[text_col].str.contains(search_query, case=False, na=False, regex=False)
+    df_search = df_f[
+        df_f[text_col].astype(str).str.contains(search_query, case=False, na=False, regex=False)
     ]
-    df_f = df_f.reset_index(drop=True)
+    if df_search.empty:
+        st.warning("Data not found.")      # df_f stays as it was, so the rest of the app still works
+    else:
+        df_f = df_search.reset_index(drop=True)
+
+# Show a message instead of crashing when nothing matches
+if df_f.empty:
+    st.warning("Data not found.")
+    st.stop()   # stops the rest of the script so later code never runs on empty data
 # =========================================================
 # Dataset view / data editor
 # =========================================================
@@ -363,16 +371,7 @@ if st.session_state.active_source == "dataset":
 # =========================================================
 import zipfile
 import io
-# =========================================================
-# ZIP Folder Upload + Internal File Browser
-# =========================================================
 
-# =========================================================
-# ZIP Folder Upload + Internal File Browser
-# =========================================================
-
-import zipfile
-import io
 
 ZIP_PATH = "news_data.zip"   # 👈 your file name
 
