@@ -330,9 +330,16 @@ if active_task == "dataset":
         df_view = df_f.groupby(label_col, group_keys=False).head(5).head(10).copy()
         title_col = next((c for c in ["title_english", "title", "article_title", "headline"] if c in df_view.columns), None)
         def article_caption(i):
-            if title_col and pd.notna(df_view.loc[i, title_col]) and str(df_view.loc[i, title_col]).strip():
-                return str(df_view.loc[i, title_col]).strip()
-            return str(df_view.loc[i, text_col])[:120] + ("…" if len(str(df_view.loc[i, text_col])) > 120 else "")
+            if (
+                title_col
+                and pd.notna(df_view.loc[i, title_col])
+                and str(df_view.loc[i, title_col]).strip()
+            ):
+                return clean_text(str(df_view.loc[i, title_col]))
+
+            return str(df_view.loc[i, text_col])[:120] + (
+        "..." if len(str(df_view.loc[i, text_col])) > 120 else ""
+    )
         selected_index = st.radio("Choose a news article:", df_view.index.tolist(),
                                   index=None, format_func=article_caption,
                                   key="dataset_radio_" + get_hash(str(search_query)))
