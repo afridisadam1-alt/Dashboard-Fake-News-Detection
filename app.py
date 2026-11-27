@@ -73,36 +73,25 @@ except Exception:
 # =========================================================
 st.markdown("""
 <style>
-.big-title {
-    font-size: 34px;
-    font-weight: 800;
-    color: #1f4e79;
-    text-align: center;
-    margin-bottom: 10px;
-}
-
-.sub-text {
-    font-size: 16px;
-    text-align: center;
-    color: #444;
-    margin-bottom: 14px;
-    line-height: 1.6;
-}
-
-.author-box {
-    font-size: 16px;
-    text-align: center;
-    color: #666;
-    margin-top: 10px;
-}
-            /* Expander title (this is the clickable header) */
-[data-testid="stExpander"] summary {
-    font-size: 22px !important;
-    font-weight: 700;
-    color: #1f4e79;
-}
+.hero-panel { background: linear-gradient(120deg,#1E3A5F,#244E7B); padding: clamp(20px,4vw,40px); border-radius: 16px; margin-bottom: 24px; box-shadow: 0 4px 14px #1e3a5f18; }
+.big-title { font-size: clamp(24px,3vw,36px); font-weight: 800; color: #fff; text-align:center; margin-bottom:12px; }
+.sub-text { font-size:16px; color:#F1F5F9; text-align:center; line-height:1.65; max-width:900px; margin:0 auto 18px; }
+.author-box { font-size:14px; color:#DBEAFE; text-align:center; line-height:1.6; }
+[data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 2rem; }
+[data-testid="stSidebar"] { border-right:1px solid #CBD5E1; }
+[data-testid="stForm"] { background:#fff; border:1px solid #E2E8F0; border-radius:14px; padding:clamp(12px,2vw,24px); }
+[data-testid="stExpander"] summary { font-weight:700; }
+[data-testid="stProgress"] [role="progressbar"] > div { transition:width .25s ease; }
+.stButton button, .stFormSubmitButton button { border-radius:9px; transition:background-color .18s ease,box-shadow .18s ease,transform .18s ease; }
+.stButton button:not(:disabled):hover, .stFormSubmitButton button:not(:disabled):hover { box-shadow:0 3px 10px #1e3a5f22; transform:translateY(-1px); }
+.stButton button:focus-visible, .stFormSubmitButton button:focus-visible { outline:3px solid #2563EB; outline-offset:3px; }
+.st-key-nav_dataset button,.st-key-nav_zip button,.st-key-nav_upload button { min-height:64px; white-space:normal; }
+.analysis-result { animation: result-in .25s ease-out both; }
+@keyframes result-in { from {opacity:0; transform:translateY(5px);} to {opacity:1; transform:translateY(0);} }
+@media(prefers-reduced-motion:reduce) { .analysis-result {animation:none;} .stButton button,.stFormSubmitButton button,[data-testid="stProgress"] * {transition:none!important; transform:none!important;} }
 </style>
 
+<div class="hero-panel">
 <div class="big-title">
 🧠 AI-Based Disinformation Detection System
 </div>
@@ -114,6 +103,7 @@ A research platform using a Passive Aggressive machine learning classifier to an
 <div class="author-box">
 <b>Developed by:</b> Mr Sadam Hussain (PhD Scholar) | Disinformation Detection & AI Systems<br>
 <b>Purpose:</b> Academic research on fake news detection, user trust, and human-AI interaction
+</div>
 </div>
             
 """, unsafe_allow_html=True)
@@ -600,8 +590,8 @@ else:
 
 st.markdown("""
 <style>
-.st-key-predict_btn button {
-    background-color: #DC2626;  /* red */
+.st-key-predict_btn button:not(:disabled) {
+    background-color: #2563EB;
     color: white;
     border: none;
     border-radius: 8px;
@@ -609,8 +599,8 @@ st.markdown("""
     transition: all 0.2s ease;
 }
 
-.st-key-predict_btn button:hover {
-    background-color: #16A34A;  /* green */
+.st-key-predict_btn button:not(:disabled):hover {
+    background-color: #1E40AF;
     color: white;
     transform: translateY(-2px);
     box-shadow: 0 6px 14px rgba(79, 70, 229, 0.35);
@@ -636,16 +626,17 @@ if analyse_clicked or st.session_state.prediction_done:
         st.warning("Please select or upload text first.")
     else:
         if analyse_clicked:
-            st.session_state.current_label = predict(current_text)
+            with st.spinner("Analysing news article..."):
+                st.session_state.current_label = predict(current_text)
         label = st.session_state.current_label
 
         # ============================
         # SHOW RESULT IMMEDIATELY
         # ============================
         label_color = (
-            "#FF4B4B"
+            "#B91C1C"
             if label.lower() in ["fake", "disinformation"]
-            else "#4CAF50"
+            else "#15803D"
         )
 
         label_icon = (
@@ -655,7 +646,7 @@ if analyse_clicked or st.session_state.prediction_done:
         )
 
         st.markdown(f"""
-        <div style="
+        <div class="analysis-result" style="
             background-color: {label_color};
             padding: 18px;
             border-radius: 12px;
@@ -689,7 +680,7 @@ if analyse_clicked or st.session_state.prediction_done:
                     ascending=False
                 ).head(20)
 
-                chart = alt.Chart(df_plot).mark_bar().encode(
+                chart = alt.Chart(df_plot).mark_bar(color="#2563EB").encode(
                     x="Importance",
                     y=alt.Y("Word", sort='-x')
                 )
@@ -751,6 +742,8 @@ if analyse_clicked or st.session_state.prediction_done:
             if active_task not in st.session_state.completed_tasks:
                 st.session_state.completed_tasks.add(active_task)
                 st.rerun()
+st.sidebar.divider()
+st.sidebar.caption("Academic research · Disinformation detection and explainable AI")
 import gspread
 from google.oauth2.service_account import Credentials
 import datetime
@@ -984,3 +977,6 @@ else:
 
         except Exception as e:
             st.error(f"Error saving feedback: {e}")
+
+st.divider()
+st.caption("Academic research prototype · Disinformation Detection & AI Systems")
