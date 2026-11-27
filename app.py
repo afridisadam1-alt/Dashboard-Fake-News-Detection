@@ -4,6 +4,7 @@
 
 import os, warnings, pickle, re
 import streamlit as st
+st.set_page_config(page_title="Disinformation Detection Dashboard", layout="wide")
 import pandas as pd
 import numpy as np
 from pathlib import Path
@@ -21,6 +22,8 @@ def set_active_source(source, text):
     st.session_state.input_text = clean_text(text)
     st.session_state.text_hash = None
     st.session_state.summary = None
+    st.session_state.current_label = None
+    st.session_state.top_keywords = ""
     st.session_state.prediction_done = False
 if "text_hash" not in st.session_state:
     st.session_state.text_hash = None
@@ -136,7 +139,6 @@ print("wordcloud:", WordCloud.__module__.split('.')[0], "version not directly ac
 # =========================================================
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 warnings.filterwarnings("ignore")
-st.set_page_config(page_title="Disinformation Detection Dashboard", layout="wide")
 
 # =========================================================
 # Constants
@@ -227,7 +229,8 @@ def load_dataset(cfg, dataset_name):
     df[text_col] = df[text_col].apply(clean_text)  # <-- clean dataset text
     df = df[~df[label_col].isin(["", "nan", "NaN"])]
     df = df[df[text_col] != ""]
-    df = df[[text_col, label_col]].copy()
+    title_col = next((c for c in ["title_english", "title", "article_title", "headline"] if c in df.columns), None)
+    df = df[[text_col, label_col] + ([title_col] if title_col else [])].copy()
     df["Select"] = False
     return df, label_col
 
@@ -299,334 +302,210 @@ def predict(text):
 # =========================================================
 # Text search / filter
 # =========================================================
-valid_labels = [l for l in df[label_col].unique() if str(l).strip().lower() not in ["","nan"]]
-labels = ["All"] + sorted(valid_labels, key=str)   # key=str avoids sort errors on mixed types
-label_filter = st.radio("Filter by label:", labels, horizontal=True)
-df_f = df if label_filter=="All" else df[df[label_col]==label_filter]
-df_f = df_f[df_f[label_col].notna()]
-df_f.reset_index(drop=True, inplace=True)
+# Participant task navigation (only the active task executes).
+TASKS = {"dataset": "Task 1", "zip": "Task 2", "upload": "Task 3"}
+if "completed_tasks" not in st.session_state:
+    st.session_state.completed_tasks = set()
 
-col1, col2 = st.columns([2, 3])
-with col1:
-    with st.form("search_form", border=False):
-        search_query = st.text_input(
-            "Search in text column:",
-            placeholder="Type a keyword or phrase...",
-            max_chars=100,
-        )
-        st.form_submit_button("Search")
+st.progress(len(st.session_state.completed_tasks) / 3)
+st.caption(f"{len(st.session_state.completed_tasks)} of 3 tasks completed")
+active_task = st.radio("Choose a testing task", list(TASKS),
+                       format_func=TASKS.get, horizontal=True, key="participant_task")
+selected_text = ""
 
-if search_query:
-    df_search = df_f[
-        df_f[text_col].astype(str).str.contains(search_query, case=False, na=False, regex=False)
-    ]
-    if df_search.empty:
-        st.warning("Data not found.")      # df_f stays as it was, so the rest of the app still works
+if active_task == "dataset":
+    st.subheader("Task 1: Analyse News from the Existing Dataset")
+    st.caption("Choose a news article from the existing collection.")
+    df_f = df[df[label_col].notna()].copy()
+    col1, col2 = st.columns([2, 3])
+    with col1:
+        with st.form("search_form", border=False):
+            search_query = st.text_input("Search news articles:", placeholder="Type a keyword or phrase...", max_chars=100)
+            st.form_submit_button("Search")
+    if search_query:
+        df_f = df_f[df_f[text_col].astype(str).str.contains(search_query, case=False, na=False, regex=False)]
+    if df_f.empty:
+        st.warning("No matching news articles found.")
     else:
-        df_f = df_search.reset_index(drop=True)
+        df_view = df_f.groupby(label_col, group_keys=False).head(5).head(10).copy()
+        title_col = next((c for c in ["title_english", "title", "article_title", "headline"] if c in df_view.columns), None)
+        def article_caption(i):
+            if title_col and pd.notna(df_view.loc[i, title_col]) and str(df_view.loc[i, title_col]).strip():
+                return str(df_view.loc[i, title_col]).strip()
+            return str(df_view.loc[i, text_col])[:120] + ("…" if len(str(df_view.loc[i, text_col])) > 120 else "")
+        selected_index = st.radio("Choose a news article:", df_view.index.tolist(),
+                                  index=None, format_func=article_caption,
+                                  key="dataset_radio_" + get_hash(str(search_query)))
+        if selected_index is not None:
+            selected_text = clean_text(df_view.loc[selected_index, text_col])
 
-# Show a message instead of crashing when nothing matches
-if df_f.empty:
-    st.warning("Data not found.")
-    st.stop()   # stops the rest of the script so later code never runs on empty data
-# =========================================================
-# Dataset view / data editor
-# =========================================================
-df_view = df_f.groupby(label_col, group_keys=False).head(10) if label_filter=="All" else df_f.head(20)
-df_view = df_view.reset_index(drop=True)
-
-# ---------------------------------------------------------
-# 1. Show dataset (read-only table)
-# ---------------------------------------------------------
-
-
-# ---------------------------------------------------------
-# 2. Radio selection (TRUE SINGLE CHOICE)
-# ---------------------------------------------------------
-dataset_mode = (st.session_state.active_source == "dataset")
-st.subheader("1. Select a record for prediction with Trained Dataset")
-
-options = df_view.index.tolist()
-selected_index = st.radio(
-    "Choose row index:",
-    df_view.index.tolist(),
-    format_func=lambda x: df_view.loc[x, text_col][:180],
-    key="dataset_radio",
-    disabled=(st.session_state.active_source != "dataset")
-)
-
-# ONLY update if dataset is active
-if st.session_state.active_source == "dataset":
-    dataset_text = clean_text(df_view.loc[selected_index, text_col])
-
-    if st.session_state.input_text != dataset_text:
-        set_active_source("dataset", dataset_text)
-    
-
-
-
-
-# =========================================================
-# File uploader
-# =========================================================
-import zipfile
-import io
-
-
-ZIP_PATH = "news_data.zip"   # 👈 your file name
-
-try:
-    if os.path.exists(ZIP_PATH):
-        zip_data = zipfile.ZipFile(ZIP_PATH)
-    else:
-        st.warning("ZIP file not found")
-        zip_data = None
-
-    file_list = []
-
-    if zip_data is not None:
-
-        # =====================================================
-        # GET ONLY MAIN FOLDER + FIRST 5 SUBFOLDERS
-        # =====================================================
-
-        folder_structure = {}
-
-        for f in zip_data.namelist():
-
-            # remove invalid/system files
-            if (
-                "__MACOSX" in f
-                or f.startswith(".")
-                or os.path.basename(f).startswith("~$")
-            ):
-                continue
-
-            parts = f.split("/")
-
-            # Expect:
-            # Main Folder/Sub Folder/file.pdf
-            if len(parts) >= 4:
-
-                main_folder = parts[1]
-                sub_folder = parts[2]
-
-                if main_folder not in folder_structure:
-                    folder_structure[main_folder] = set()
-
-                folder_structure[main_folder].add(sub_folder)
-
-        # =====================================================
-        # DISPLAY FOLDER STRUCTURE
-        # =====================================================
-
-        #st.subheader("📂 ZIP Folder Structure")
-
-        #for main_folder, subfolders in folder_structure.items():
-
-            #st.markdown(f"### 📁 {main_folder}")
-
-            #for sf in sorted(list(subfolders))[:5]:
-                #st.markdown(f"- 📂 {sf}")
-
-        # =====================================================
-        # FILE LIST FOR SELECTION
-        # =====================================================
-
-        file_list = [
-            f for f in zip_data.namelist()
-            if (
-                f.endswith((".txt", ".pdf", ".docx", ".csv"))
-                and "__MACOSX" not in f
-                and not f.startswith(".")
-                and not os.path.basename(f).startswith("~$")
-    )
-]
-        display_files = {}
-
-        for f in file_list:
-
-            parts = f.split("/")   
-                    # news_data/Main Folder/Sub Folder/file.pdf
-            if len(parts) >= 4:
-
-                clean_name = f"{parts[1]} / {parts[2]} / {parts[-1]}"
-
-            else:
-                clean_name = f
-
-            display_files[clean_name] = f 
-
-    st.subheader("📁 2. Select a record for prediction with unseen data")
-
-    
-    selected_display = st.selectbox(
-    "Select a file for prediction:",
-    ["-- Select ZIP file --"] + list(display_files.keys()),
-    key="zip_selector"
-)
-    # Get original ZIP path
-    selected_file = (
-        display_files[selected_display]
-        if selected_display != "-- Select ZIP file --"
-        else "-- Select ZIP file --"
-)
-
-    if os.path.basename(selected_file).startswith("~$"):
-        st.warning("Skipping temporary system file")
-        st.stop()
-
-    if "last_zip_file" not in st.session_state:
-        st.session_state.last_zip_file = None
-
-    if (
-        selected_file != "-- Select ZIP file --"
-        and selected_file != st.session_state.last_zip_file
-    ):
-
-        st.session_state.active_source = "zip"
-        st.session_state.last_zip_file = selected_file
-
-        st.session_state.current_label = None
-        st.session_state.summary = None
-        st.session_state.prediction_done = False
-
-        file_bytes = zip_data.read(selected_file)
-        ext = selected_file.split(".")[-1].lower()
-
-        text = ""
-
-        if ext == "txt":
-            text = file_bytes.decode("utf-8", errors="ignore")
-
-        elif ext == "pdf":
-            reader = PdfReader(io.BytesIO(file_bytes))
-            text = "\n".join(
-                p.extract_text() or ""
-                for p in reader.pages
-            )
-
-        elif ext == "docx":
-            doc = Document(io.BytesIO(file_bytes))
-            text = "\n".join(
-                p.text for p in doc.paragraphs
-            )
-
-        elif ext == "csv":
-            text = file_bytes.decode(
-                "utf-8",
-                errors="ignore"
-            )
-
-        # ✅ UPDATE SESSION TEXT
-        st.session_state.input_source = "zip"
-        st.session_state.input_text = clean_text(text)
-
-        st.success(f"Loaded: {selected_file}")
-
-        def set_input(source, text):
-            st.session_state.active_source = source
-            st.session_state.input_text = clean_text(text)
-            st.session_state.text_hash = None
-
-except FileNotFoundError:
-    st.error("news_data.zip not found. Please place it in the same folder as app.py")
-
-# =========================================================
-# Text area
-# =========================================================
-# =========================================================
-# User Upload Option
-# =========================================================
-st.subheader("📤 3. Select and upload your own data")
-
-uploaded_file = st.file_uploader(
-    "Upload TXT, PDF, DOCX, or CSV",
-    type=["txt", "pdf", "docx", "csv"]
-)
-
-if uploaded_file is not None:
-
-    # Override previous folder-selected text
-    if st.session_state.active_source != "upload":
-
-        st.session_state.active_source = "upload"
-
-        st.session_state.prediction_done = False
-        st.session_state.current_label = None
-        st.session_state.summary = None
-
-    file_name = uploaded_file.name.lower()
-    text = ""
-
+elif active_task == "zip":
+    st.subheader("Task 2: Analyse News from an Unseen Dataset")
+    st.caption("Choose a topic first, then select a news article. (Topic-filtered version)")
+    import zipfile
+    import io
+    ZIP_PATH = "news_data.zip"
     try:
-        # TXT
-        if file_name.endswith(".txt"):
-            text = uploaded_file.read().decode(
-                "utf-8",
-                errors="ignore"
+        with zipfile.ZipFile(ZIP_PATH) as zip_data:
+            topic_folders = {
+                "Election interference": "Election interference",
+                "Russa Ukrain Conflict": "Russia–Ukraine conflict",
+                "Syria War": "Syrian war",
+                "Covid-19": "COVID-19",
+                "GeoPoliticalConflicts": "Geopolitical conflicts",
+            }
+            articles_by_topic = {topic: [] for topic in topic_folders.values()}
+            for f in zip_data.namelist():
+                parts = f.split("/")
+                if (len(parts) != 4 or parts[0] != "news_data"
+                    or any(part.startswith((".", "~$")) for part in parts)
+                    or not f.lower().endswith((".txt", ".pdf", ".docx", ".csv"))):
+                    continue
+                folder = parts[2]
+                prefix = {"True Contents": "True", "Disinformation Contents": "Disinfo"}.get(parts[1])
+                if prefix and folder.startswith(prefix):
+                    topic = topic_folders.get(folder[len(prefix):])
+                    if topic:
+                        articles_by_topic[topic].append(f)
+
+            # Deterministic mixed ordering; never expose ground-truth filenames.
+            for files in articles_by_topic.values():
+                files.sort(key=get_hash)
+            selected_topic = st.selectbox(
+                "Choose a news topic:", list(articles_by_topic), index=None,
+                key="zip_topic", placeholder="Select a topic"
             )
-
-        # PDF
-        elif file_name.endswith(".pdf"):
-            reader = PdfReader(uploaded_file)
-            text = "\n".join(
-                page.extract_text() or ""
-                for page in reader.pages
-            )
-
-        # DOCX
-        elif file_name.endswith(".docx"):
-            doc = Document(uploaded_file)
-            text = "\n".join(
-                para.text for para in doc.paragraphs
-            )
-
-        # CSV
-        elif file_name.endswith(".csv"):
-            uploaded_df = pd.read_csv(uploaded_file)
-
-            possible_cols = [
-                "text",
-                "content",
-                "article",
-                "news",
-                "text_english"
-            ]
-
-            found_col = None
-
-            for col in possible_cols:
-                if col in uploaded_df.columns:
-                    found_col = col
-                    break
-
-            if found_col:
-                text = " ".join(
-                    uploaded_df[found_col]
-                    .astype(str)
-                    .tolist()
+            selected_display = None
+            if selected_topic is not None:
+                files = articles_by_topic[selected_topic]
+                st.caption(f"{len(files)} news articles available")
+                display_files = {f"Article {i:02d}": f for i, f in enumerate(files, 1)}
+                if st.session_state.get("zip_previous_topic") != selected_topic:
+                    st.session_state.pop("zip_topic_article", None)
+                st.session_state.zip_previous_topic = selected_topic
+                selected_display = st.selectbox(
+                    "Choose a news article:", list(display_files), index=None,
+                    key="zip_topic_article", placeholder="Select a news article"
                 )
             else:
-                st.error("No valid text column found in CSV")
+                st.session_state.pop("zip_topic_article", None)
+                st.session_state.zip_previous_topic = None
+            if selected_display is not None:
+                selected_file = display_files[selected_display]
+                file_bytes = zip_data.read(selected_file)
+                ext = selected_file.split(".")[-1].lower()
 
-        text = clean_text(text)
+                text = ""
 
-        if text.strip():
-            st.session_state.input_text = text
-            st.success(
-                f"Uploaded file loaded: {uploaded_file.name}"
-            )
-            
-            st.session_state.prediction_done = False         
-        else:
-            st.warning("No readable text found")
+                if ext == "txt":
+                    text = file_bytes.decode("utf-8", errors="ignore")
 
+                elif ext == "pdf":
+                    reader = PdfReader(io.BytesIO(file_bytes))
+                    text = "\n".join(
+                        p.extract_text() or ""
+                        for p in reader.pages
+                    )
+
+                elif ext == "docx":
+                    doc = Document(io.BytesIO(file_bytes))
+                    text = "\n".join(
+                        p.text for p in doc.paragraphs
+                    )
+
+                elif ext == "csv":
+                    text = file_bytes.decode(
+                        "utf-8",
+                        errors="ignore"
+                    )
+
+                selected_text = clean_text(text)
+                if selected_text:
+                    st.success(f"Loaded: {selected_display}")
+                else:
+                    st.warning("No readable text found")
     except Exception as e:
-        st.error(f"Error reading uploaded file: {e}")
-# =========================================================
-# Display selected or uploaded text (manual input disabled)
-# =========================================================
+        st.error(f"Unable to read the news collection: {e}")
+
+else:
+    st.subheader("Task 3: Analyse Your Own News Article")
+    st.caption("Upload a news article from an approved public news source. Do not upload personal or confidential documents.")
+    uploaded_file = st.file_uploader("Upload TXT, PDF, DOCX, or CSV", type=["txt", "pdf", "docx", "csv"], key="participant_upload")
+    if uploaded_file is not None:
+        file_name = uploaded_file.name.lower()
+        text = ""
+        uploaded_file.seek(0)
+
+        try:
+            # TXT
+            if file_name.endswith(".txt"):
+                text = uploaded_file.read().decode(
+                    "utf-8",
+                    errors="ignore"
+                )
+
+            # PDF
+            elif file_name.endswith(".pdf"):
+                reader = PdfReader(uploaded_file)
+                text = "\n".join(
+                    page.extract_text() or ""
+                    for page in reader.pages
+                )
+
+            # DOCX
+            elif file_name.endswith(".docx"):
+                doc = Document(uploaded_file)
+                text = "\n".join(
+                    para.text for para in doc.paragraphs
+                )
+
+            # CSV
+            elif file_name.endswith(".csv"):
+                uploaded_df = pd.read_csv(uploaded_file)
+
+                possible_cols = [
+                    "text",
+                    "content",
+                    "article",
+                    "news",
+                    "text_english"
+                ]
+
+                found_col = None
+
+                for col in possible_cols:
+                    if col in uploaded_df.columns:
+                        found_col = col
+                        break
+
+                if found_col:
+                    text = " ".join(
+                        uploaded_df[found_col]
+                        .astype(str)
+                        .tolist()
+                    )
+                else:
+                    st.error("No valid text column found in CSV")
+
+            text = clean_text(text)
+
+            if text.strip():
+                selected_text = text
+                st.success(
+                    f"Uploaded file loaded: {uploaded_file.name}"
+                )
+            
+         
+            else:
+                st.warning("No readable text found")
+
+        except Exception as e:
+            st.error(f"Error reading uploaded file: {e}")
+
+# Reset stale results only when the active source or selected text changes.
+if (st.session_state.active_source != active_task or st.session_state.input_text != selected_text):
+    set_active_source(active_task, selected_text)
+    st.session_state.input_source = active_task
 
 #AI summary function
 # =========================================================
@@ -674,12 +553,12 @@ button_placeholder = st.empty()
 # =========================================================
 # DISPLAY SELECTED / UPLOADED TEXT
 # =========================================================
-st.subheader("📝 Selected Text")
+st.subheader("📝 Selected News Article")
 
 if st.session_state.input_text.strip() != "":
 
     st.text_area(
-        "Selected text for prediction:",
+        "Review the selected news article:",
         value=st.session_state.input_text,
         height=250,
         disabled=True
@@ -688,7 +567,7 @@ if st.session_state.input_text.strip() != "":
 else:
 
     st.info(
-        "Select a dataset record, ZIP file, or upload your own file."
+        "Choose or upload a news article in the active task."
     )
 # =========================================================
 # Predict Button
@@ -722,15 +601,10 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-if st.button("Analyse", key="predict_btn"):
+analyse_clicked = st.button("Analyse News Article", key="predict_btn", disabled=not bool(st.session_state.input_text.strip()))
+if analyse_clicked or st.session_state.prediction_done:
     current_text = clean_text(st.session_state.input_text)
     current_source = st.session_state.active_source
-
-    st.write(f"DEBUG SOURCE USED: {current_source}")
-    st.write(f"DEBUG SOURCE USED FOR PREDICTION: {current_source}")
-    st.write("DEBUG SOURCE:", st.session_state.active_source)
-    st.write("DEBUG TEXT HASH:", get_hash(st.session_state.input_text))
-
 
       # 🔥 ensure fresh input
     if st.session_state.text_hash != get_hash(current_text):
@@ -739,7 +613,9 @@ if st.button("Analyse", key="predict_btn"):
     if current_text == "":
         st.warning("Please select or upload text first.")
     else:
-        label = predict(current_text)
+        if analyse_clicked:
+            st.session_state.current_label = predict(current_text)
+        label = st.session_state.current_label
 
         # ============================
         # SHOW RESULT IMMEDIATELY
@@ -767,7 +643,7 @@ if st.button("Analyse", key="predict_btn"):
             color: white;
             margin-top: 15px;
         ">
-            {label_icon} Prediction: {label.upper()}
+            {label_icon} Model classification: {label.upper()}
         </div>
         """, unsafe_allow_html=True)
 
@@ -847,6 +723,12 @@ if st.button("Analyse", key="predict_btn"):
             st.session_state.summary = summary
 
         st.write(st.session_state.summary)
+        st.caption("This model classification is not independent verification of factual accuracy. The keyword chart shows TF-IDF weights for the ML model, not causal feature contributions.")
+        if analyse_clicked:
+            st.session_state.prediction_done = True
+            if active_task not in st.session_state.completed_tasks:
+                st.session_state.completed_tasks.add(active_task)
+                st.rerun()
 import gspread
 from google.oauth2.service_account import Credentials
 import datetime
@@ -882,7 +764,7 @@ except Exception as e:
 
 # =========================================================
 st.markdown("---")
-st.header("🧠 Post-Prediction Questionnaire")
+st.header("🧠 Post-Analysis Questionnaire")
 st.subheader("System Evaluation (Likert Scale)")
 
 if "questionnaire_submitted" not in st.session_state:
