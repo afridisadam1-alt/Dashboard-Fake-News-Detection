@@ -74,7 +74,7 @@ except Exception:
 st.markdown("""
 <style>
 .big-title {
-    font-size: 42px;
+    font-size: 34px;
     font-weight: 800;
     color: #1f4e79;
     text-align: center;
@@ -82,10 +82,10 @@ st.markdown("""
 }
 
 .sub-text {
-    font-size: 18px;
+    font-size: 16px;
     text-align: center;
     color: #444;
-    margin-bottom: 25px;
+    margin-bottom: 14px;
     line-height: 1.6;
 }
 
@@ -108,15 +108,11 @@ st.markdown("""
 </div>
 
 <div class="sub-text">
-A research-driven platform combining Machine Learning (ML) and Deep Learning (BiLSTM) 
-to detect whether online news content is <b>True</b> or <b>Disinformation</b>.<br><br>
-
-The system integrates text preprocessing, predictive modeling, and explainable AI visualizations 
-to support transparent and interpretable decision-making.
+A research platform using a Passive Aggressive machine learning classifier to analyse news as <b>True</b> or <b>Disinformation</b>, with keyword visualisations and AI-generated explanations.
 </div>
 
 <div class="author-box">
-<b>Developed by:</b> Mr Sadam Hussain (PhD Sholar) | Disinformation Detection & AI Systems<br>
+<b>Developed by:</b> Mr Sadam Hussain (PhD Scholar) | Disinformation Detection & AI Systems<br>
 <b>Purpose:</b> Academic research on fake news detection, user trust, and human-AI interaction
 </div>
             
@@ -266,7 +262,13 @@ st.markdown("""
 # Sidebar – model selection
 # =========================================================
 #st.sidebar.title("Model Selection")
-model_type = st.sidebar.radio("Machine Learning:", ["ML (Passive Aggressive Classifier)"])
+model_type = "ML (Passive Aggressive Classifier)"
+st.sidebar.title("Research Dashboard")
+st.sidebar.caption("Classification model")
+st.sidebar.markdown("**Passive Aggressive Classifier**")
+st.sidebar.caption("Binary news classification")
+st.sidebar.divider()
+st.sidebar.markdown("**Testing tasks**")
 if model_type == "ML (Passive Aggressive Classifier)":
     dataset = list(ml_datasets.keys())[0]
     cfg = ml_datasets[dataset]
@@ -303,21 +305,34 @@ def predict(text):
 # Text search / filter
 # =========================================================
 # Participant task navigation (only the active task executes).
-TASKS = {"dataset": "Task 1", "zip": "Task 2", "upload": "Task 3"}
+TASKS = {"dataset": "Task 1 · Existing dataset", "zip": "Task 2 · Unseen dataset", "upload": "Task 3 · Your own article"}
 if "completed_tasks" not in st.session_state:
     st.session_state.completed_tasks = set()
+if "participant_task" not in st.session_state:
+    st.session_state.participant_task = "dataset"
 
+def choose_task(task):
+    st.session_state.participant_task = task
+
+st.markdown("**Participant testing progress**")
 st.progress(len(st.session_state.completed_tasks) / 3)
 st.caption(f"{len(st.session_state.completed_tasks)} of 3 tasks completed")
-active_task = st.radio("Choose a testing task", list(TASKS),
-                       format_func=TASKS.get, horizontal=True, key="participant_task")
+nav_cols = st.columns(3)
+for col, (task, title) in zip(nav_cols, TASKS.items()):
+    done = task in st.session_state.completed_tasks
+    col.button(("✓ " if done else "") + title, key="nav_" + task,
+               type="primary" if st.session_state.participant_task == task else "secondary",
+               use_container_width=True, on_click=choose_task, args=(task,))
+    st.sidebar.write(("✓ " if done else "○ ") + title)
+active_task = st.session_state.participant_task
+st.divider()
 selected_text = ""
 
 if active_task == "dataset":
     st.subheader("Task 1: Analyse News from the Existing Dataset")
     st.caption("Choose a news article from the existing collection.")
     df_f = df[df[label_col].notna()].copy()
-    col1, col2 = st.columns([2, 3])
+    col1, col2 = st.columns([3, 2])
     with col1:
         with st.form("search_form", border=False):
             search_query = st.text_input("Search news articles:", placeholder="Type a keyword or phrase...", max_chars=100)
@@ -348,7 +363,7 @@ if active_task == "dataset":
 
 elif active_task == "zip":
     st.subheader("Task 2: Analyse News from an Unseen Dataset")
-    st.caption("Choose a topic first, then select a news article. (Topic-filtered version)")
+    st.caption("Choose a topic first, then select a news article.")
     import zipfile
     import io
     ZIP_PATH = "news_data.zip"
@@ -772,208 +787,200 @@ except Exception as e:
 # =========================================================
 st.markdown("---")
 st.header("🧠 Post-Analysis Questionnaire")
-st.subheader("System Evaluation (Likert Scale)")
+if len(st.session_state.completed_tasks) < 3:
+    st.info("Please complete all three testing tasks before proceeding to the questionnaire. You may discontinue participation at any time.")
+else:
+    st.subheader("System Evaluation (Likert Scale)")
 
-if "questionnaire_submitted" not in st.session_state:
-    st.session_state.questionnaire_submitted = False
+    if "questionnaire_submitted" not in st.session_state:
+        st.session_state.questionnaire_submitted = False
 
-with st.form("feedback_form"):
+    with st.form("feedback_form"):
 
-    st.subheader("User Profile")
+        st.subheader("Participant Profile")
+        left, right = st.columns(2)
+        with left:
+            age = st.selectbox('Age Group', ['18–24', '25–34', '35–44', '45–54', '55+'], index=None, placeholder='Select an option')
+            education = st.selectbox('Education Level', ['High School', 'Undergraduate', 'Postgraduate', 'PhD', 'Other'], index=None, placeholder='Select an option')
+            ai_level = st.selectbox('AI Knowledge', ['None', 'Basic', 'Intermediate', 'Advanced'], index=None, placeholder='Select an option')
+        with right:
+            gender = st.selectbox('Gender', ['Male', 'Female', 'Other', 'Prefer not to say'], index=None, placeholder='Select an option')
+            field = st.selectbox('Field of Study', ['AI/CS', 'Social Sciences', 'Journalism', 'Business', 'Other'], index=None, placeholder='Select an option')
+            news_freq = st.selectbox('News Consumption Frequency', ['Rarely', 'Weekly', 'Daily', 'Multiple times/day'], index=None, placeholder='Select an option')
 
-    age = st.selectbox("Age Group", ["18–24","25–34","35–44","45–54","55+"])
-    gender = st.selectbox("Gender", ["Male","Female","Other","Prefer not to say"])
-    education = st.selectbox(
-        "Education Level",
-        ["High School","Undergraduate","Postgraduate","PhD","Other"]
-    )
+        st.subheader("System Evaluation (1–5)")
 
-    field = st.selectbox(
-        "Field of Study",
-        ["AI/CS","Social Sciences","Journalism","Business","Other"]
-    )
+        st.markdown("""
+    **1 = Strongly Disagree**  
+    **2 = Disagree**  
+    **3 = Neutral**  
+    **4 = Agree**  
+    **5 = Strongly Agree**
+    """)
 
-    ai_level = st.selectbox(
-        "AI Knowledge",
-        ["None","Basic","Intermediate","Advanced"]
-    )
+        # -------------------------------
+        # SUS-Inspired Usability Questions
+        # -------------------------------
+        st.markdown("### Usability (SUS-Inspired)")
+        scale_hint = "(1 = Strongly Disagree → 5 = Strongly Agree)"
 
-    news_freq = st.selectbox(
-        "News Consumption Frequency",
-        ["Rarely","Weekly","Daily","Multiple times/day"]
-    )
+        q1 = st.radio(
+            f"I think that I would like to use this system frequently {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q1"
+        )
 
-    st.subheader("System Evaluation (1–5)")
+        q2 = st.radio(
+            f"I found the system unnecessarily complex {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q2"
+        )
 
-    st.markdown("""
-**1 = Strongly Disagree**  
-**2 = Disagree**  
-**3 = Neutral**  
-**4 = Agree**  
-**5 = Strongly Agree**
-""")
+        q3 = st.radio(
+            f"I thought the system was easy to use {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q3"
+        )
 
-    # -------------------------------
-    # SUS-Inspired Usability Questions
-    # -------------------------------
-    st.markdown("### Usability (SUS-Inspired)")
-    scale_hint = "(1 = Strongly Disagree → 5 = Strongly Agree)"
+        q4 = st.radio(
+            f"I think that I would need the support of a technical person to use this system {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q4"
+        )
 
-    q1 = st.slider(
-        f"I think that I would like to use this system frequently {scale_hint}.",
-        1, 5, 3
-    )
+        q5 = st.radio(
+            f"I found the various functions in this system were well integrated {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q5"
+        )
 
-    q2 = st.slider(
-        f"I found the system unnecessarily complex {scale_hint}.",
-        1, 5, 3
-    )
+        q6 = st.radio(
+            f"I thought there was too much inconsistency in this system {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q6"
+        )
+        q7 = st.radio(
+            f"I would imagine that most people would learn to use this system very quickly {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q7"
+        )
 
-    q3 = st.slider(
-        f"I thought the system was easy to use {scale_hint}.",
-        1, 5, 3
-    )
+        q8 = st.radio(
+            f"I found the system very cumbersome (Difficult) to use {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q8"
+        )
+        q9 = st.radio(
+            f"I felt very confident using the system {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q9"
+        )
+        q10 = st.radio(
+            f"I needed to learn a lot of things before I could get going with this system {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q10"
+        )
 
-    q4 = st.slider(
-        f"I think that I would need the support of a technical person to use this system {scale_hint}.",
-        1, 5, 3
-    )
+        # -------------------------------
+        # Explainability
+        # -------------------------------
+        st.markdown("### Explainability")
 
-    q5 = st.slider(
-        f"I found the various functions in this system were well integrated {scale_hint}.",
-        1, 5, 3
-    )
+        q11 = st.radio(
+            f"The model predictions were clearly presented {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q11"
+        )
 
-    q6 = st.slider(
-        f"I thought there was too much inconsistency in this system {scale_hint}.",
-        1, 5, 3
-    )
-    q7 = st.slider(
-        f"I would imagine that most people would learn to use this system very quickly {scale_hint}.",
-        1, 5, 3
-    )
+        q12 = st.radio(
+            f"The visualisations and summary helped me understand the prediction results {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q12"
+        )
+        # -------------------------------
+        # Trust
+        # -------------------------------
+        st.markdown("### Trust")
 
-    q8 = st.slider(
-        f"I found the system very cumbersome (Difficult) to use {scale_hint}.",
-        1, 5, 3
-    )
-    q9 = st.slider(
-        f"I felt very confident using the system {scale_hint}.",
-        1, 5, 3
-    )
-    q10 = st.slider(
-        f"I needed to learn a lot of things before I could get going with this system {scale_hint}.",
-        1, 5, 3
-    )
+        q13 = st.radio(
+            f"I trust the system’s predictions {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q13"
+        )
 
-    # -------------------------------
-    # Explainability
-    # -------------------------------
-    st.markdown("### Explainability")
+        # -------------------------------
+        # Usefulness
+        # -------------------------------
+        st.markdown("### Usefulness")
 
-    q11 = st.slider(
-        f"The model predictions were clearly presented {scale_hint}.",
-        1, 5, 3
-    )
+        q14 = st.radio(
+            f"This system is useful for identifying fake news/disinformation {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q14"
+        )
 
-    q12 = st.slider(
-        f"The visualisations and summary helped me understand the prediction results {scale_hint}.",
-        1, 5, 3
-    )
-    # -------------------------------
-    # Trust
-    # -------------------------------
-    st.markdown("### Trust")
+        q15 = st.radio(
+            f"The dashboard helped me make better decisions about whether news content was trustworthy {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q15"
+        )
 
-    q13 = st.slider(
-        f"I trust the system’s predictions {scale_hint}.",
-        1, 5, 3
-    )
+        # -------------------------------
+        # Adoption
+        # -------------------------------
+        st.markdown("### Future Adoption")
 
-    # -------------------------------
-    # Usefulness
-    # -------------------------------
-    st.markdown("### Usefulness")
+        q16 = st.radio(
+            f"I would use this system again in the future {scale_hint}.",
+            options=[1, 2, 3, 4, 5], index=None, horizontal=True, key="q16"
+        )
 
-    q14 = st.slider(
-        f"This system is useful for identifying fake news/disinformation {scale_hint}.",
-        1, 5, 3
-    )
+        comments = st.text_area(
+            "What improvements would you suggest for this dashboard?"
+        )
 
-    q15 = st.slider(
-        f"The dashboard helped me make better decisions about whether news content was trustworthy {scale_hint}.",
-        1, 5, 3
-    )
+        submit = st.form_submit_button("Submit Feedback")
 
-    # -------------------------------
-    # Adoption
-    # -------------------------------
-    st.markdown("### Future Adoption")
+    # =========================================================
+    # SAVE TO GOOGLE SHEETS
+    # =========================================================
+    if submit and any(value is None for value in [age, gender, education, field, ai_level, news_freq, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10, q11, q12, q13, q14, q15, q16]):
+        st.warning("Please select a response for each profile and rating question before submitting. Additional feedback is optional.")
+    elif submit:
 
-    q16 = st.slider(
-        f"I would use this system again in the future {scale_hint}.",
-        1, 5, 3
-    )
+        try:
+            if sheet is not None:
+                sheet.append_row([
+                    str(datetime.datetime.now()),
+                    model_type,
+                    dataset,
+                    age,
+                    gender,
+                    education,
+                    field,
+                    ai_level,
+                    news_freq,
 
-    comments = st.text_area(
-        "What improvements would you suggest for this dashboard?"
-    )
+                    # SUS-inspired usability
+                    q1,  # FrequentUse
+                    q2,  # Complex
+                    q3,  # EasyUse
+                    q4,  # TechSupport
+                    q5,  # WellIntegrated
+                    q6,  # Inconsistency
+                    q7,  # QuickLearning
+                    q8,  # Cumbersome (Difficult)
+                    q9,  # Confidence
+                    q10,  # LearnBeforeUse
 
-    submit = st.form_submit_button("Submit Feedback")
+                    # Explainability
+                    q11,  # Prediction_Clarity
+                    q12,  # Visualization_Helpfulness
 
-# =========================================================
-# SAVE TO GOOGLE SHEETS
-# =========================================================
-if submit:
+                    # Trust
+                    q13,  # Trust
 
-    try:
-        if sheet is not None:
-            sheet.append_row([
-                str(datetime.datetime.now()),
-                model_type,
-                dataset,
-                age,
-                gender,
-                education,
-                field,
-                ai_level,
-                news_freq,
+                    # Usefulness
+                    q14,  # Usefulness
+                    q15, # Decision_Support
 
-                # SUS-inspired usability
-                q1,  # FrequentUse
-                q2,  # Complex
-                q3,  # EasyUse
-                q4,  # TechSupport
-                q5,  # WellIntegrated
-                q6,  # Inconsistency
-                q7,  # QuickLearning
-                q8,  # Cumbersome (Difficult)
-                q9,  # Confidence
-                q10,  # LearnBeforeUse
+                    # Adoption
+                    q16, # Reuse_Intention
 
-                # Explainability
-                q11,  # Prediction_Clarity
-                q12,  # Visualization_Helpfulness
+                    comments
+                ])
 
-                # Trust
-                q13,  # Trust
+                st.success("✅ Feedback saved")
 
-                # Usefulness
-                q14,  # Usefulness
-                q15, # Decision_Support
+            else:
+                st.warning("⚠ Google Sheet not connected. Data not saved.")
 
-                # Adoption
-                q16, # Reuse_Intention
+            st.session_state.questionnaire_submitted = True
 
-                comments
-            ])
-
-            st.success("✅ Feedback saved")
-
-        else:
-            st.warning("⚠ Google Sheet not connected. Data not saved.")
-
-        st.session_state.questionnaire_submitted = True
-
-    except Exception as e:
-        st.error(f"Error saving feedback: {e}")
+        except Exception as e:
+            st.error(f"Error saving feedback: {e}")
